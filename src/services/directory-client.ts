@@ -17,14 +17,24 @@ export class DirectoryLoadError extends Error {
   }
 }
 
+// Date-only values are UTC calendar days; values with a time need an explicit
+// zone so the browser timezone cannot shift the recorded instant.
+const FETCH_TIME_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:[Zz]|([+-])(\d{2}):(\d{2})))?$/;
+
 function normalizeFetchTime(value: unknown): string | null {
   if (typeof value !== 'string') return null;
+  const match = FETCH_TIME_PATTERN.exec(value);
+  if (!match) return null;
+  const [, day, hours, minutes, seconds, , offsetHours, offsetMinutes] = match;
   // Check the calendar day before converting offsets to UTC. Date.parse can roll
-  // February 30 into March, while a valid offset can legitimately change the day.
-  const day = /^\d{4}-\d{2}-\d{2}(?=$|[Tt ])/u.exec(value)?.[0];
-  if (!day) return null;
-  const midnight = Date.parse(day);
+  // February 30 into March or 24:00 into the next day, while a valid offset can
+  // legitimately change the day.
+  const midnight = Date.parse(day + 'T00:00:00Z');
   if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day) return null;
+  if (hours !== undefined) {
+    if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds ?? '0') > 59) return null;
+    if (offsetHours !== undefined && (Number(offsetHours) > 23 || Number(offsetMinutes) > 59)) return null;
+  }
   const time = Date.parse(value);
   return Number.isFinite(time) ? new Date(time).toISOString() : null;
 }
